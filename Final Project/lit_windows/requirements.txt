@@ -1,0 +1,17 @@
+# Talking to the other Pi (paho version from Hong's setup.sh)
+paho-mqtt==2.1.0
+cryptography
+
+# MiniPiTFT, OLED and Qwiic button
+Adafruit-Blinka
+adafruit-circuitpython-rgb-display
+adafruit-circuitpython-ssd1306
+sparkfun-qwiic-button
+gpiod>=2.2.2,<3
+lgpio
+Pillow
+
+# Webcam and person detection (same as Lab 5)
+opencv-python==4.11.0.86
+ultralytics
+ncnn
