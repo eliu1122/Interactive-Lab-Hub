@@ -52,15 +52,21 @@ def save_secret(secret):
 
 
 class Link:
-    def __init__(self, cfg):
+    def __init__(self, cfg, closed=False, opened_ms=0):
         self.me = cfg["house"]
         self.friend = next(house for house in HOUSES if house != self.me)
         key = hashlib.pbkdf2_hmac("sha256", cfg["secret"].encode(), ROOT.encode(), 300_000)
         self._box = Fernet(base64.urlsafe_b64encode(key))
         self._lock = threading.Lock()
+        self._closed = closed
+        self._opened_ms = opened_ms
+        self._friend_closed = None
+        self._friend_opened_ms = 0
         self._near = False
         self._friend_online = self._friend_near = False
         self._photo = None
+        self._music_start = 0
+        self._local_music_start = 0
         self._connected = False
 
         self.client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2,
@@ -99,17 +105,21 @@ class Link:
             return
         print(f"[link] connected as {self.me}", flush=True)
         client.subscribe([(f"{ROOT}/{self.friend}/online", 1), (f"{ROOT}/{self.friend}/near", 1),
-                          (f"{ROOT}/{self.me}/photo", 1), (f"{ROOT}/{self.me}/knock", 1)])
+                          (f"{ROOT}/{self.friend}/curtain", 1), (f"{ROOT}/music", 1), (f"{ROOT}/{self.me}/photo", 1), (f"{ROOT}/{self.me}/knock", 1)])
         with self._lock:
             self._connected = True
-            near = self._near
-        self._publish_near(near)
+            self._publish_curtain()
+            self._publish_near(self._near)
         client.publish(f"{ROOT}/{self.me}/online", "1", qos=1, retain=True)
 
     def _on_disconnect(self, client, userdata, flags, reason, properties):
         # We no longer know anything about the friend, so don't claim they are there.
         with self._lock:
             self._connected = self._friend_online = self._friend_near = False
+            self._music_start = 0
+            if self._friend_closed is False:
+                self._friend_closed = None
+            self._photo = None
         if reason.is_failure:
             print(f"[link] connection lost ({reason}), retrying", flush=True)
 
@@ -117,11 +127,33 @@ class Link:
         kind = msg.topic.rsplit("/", 1)[-1]
         if len(msg.payload) > MAX_MESSAGE_BYTES:
             return
-        if kind == "knock":
+        if kind == "music":
+            data = self._open(msg.topic, msg.payload)
+            if data and len(data) <= 15 and data.isdigit():
+                with self._lock:
+                    self._music_start = 0 if self._closed or self._friend_closed else int(data)
+        elif kind == "curtain":
+            data = self._open(msg.topic, msg.payload)
+            if data is None:
+                return
+            state, _, timestamp = data.partition(b" ")
+            if state not in (b"closed", b"open") or not timestamp.isdigit() or len(timestamp) > 15:
+                return
+            with self._lock:
+                self._friend_closed = state == b"closed"
+                self._friend_opened_ms = int(timestamp)
+                if self._friend_closed or self._sharing():
+                    self._local_music_start = 0
+                if self._friend_closed:
+                    self._photo = None
+                    self._music_start = 0
+        elif kind == "knock":
             print(f"[link] knock from {self.friend}", flush=True)
         elif kind == "online":
             with self._lock:
                 self._friend_online = msg.payload == b"1"
+                if self._sharing():
+                    self._local_music_start = 0
         elif kind in ("near", "photo") and not (kind == "photo" and msg.retain):
             data = self._open(msg.topic, msg.payload)
             with self._lock:
@@ -130,7 +162,7 @@ class Link:
                         self._friend_near = False
                 elif kind == "near":
                     self._friend_near = data == b"1"
-                else:
+                elif self._sharing():
                     self._photo = data
 
     # --- called by the main program ---
@@ -150,6 +182,59 @@ class Link:
         with self._lock:
             return self._friend_online and self._friend_near
 
+    def _sharing(self):
+        return self._connected and self._friend_online and not self._closed and self._friend_closed is False
+
+    @property
+    def sharing(self):
+        with self._lock:
+            return self._sharing()
+
+    @property
+    def friend_closed(self):
+        with self._lock:
+            return self._friend_closed
+
+    def _publish_curtain(self):
+        topic = f"{ROOT}/{self.me}/curtain"
+        state = "closed" if self._closed else "open"
+        self.client.publish(topic, self._seal(topic, f"{state} {self._opened_ms}".encode()), qos=1, retain=True)
+        if self._closed:
+            self._publish_music(0)
+
+    def set_curtain(self, closed, opened_ms):
+        with self._lock:
+            self._closed, self._opened_ms = closed, opened_ms
+            self._local_music_start = 0
+            self._photo = None
+            self._music_start = 0
+            if self._connected:
+                self._publish_curtain()
+
+    @property
+    def music_start(self):
+        with self._lock:
+            if self._closed or self._friend_closed:
+                return 0
+            if not self._sharing():
+                return self._local_music_start
+            if self._music_start > max(self._opened_ms, self._friend_opened_ms):
+                return self._music_start
+            return 0
+
+    def set_music(self, start):
+        with self._lock:
+            if self._closed or self._friend_closed:
+                return False
+            if not self._sharing():
+                self._local_music_start = start
+                return True
+            return self._publish_music(start)
+
+    def _publish_music(self, start):
+        topic = f"{ROOT}/music"
+        return self.client.publish(topic, self._seal(topic, str(start).encode()), qos=1, retain=True).rc == mqtt.MQTT_ERR_SUCCESS
+
     def send_near(self, near):
         with self._lock:
             if near == self._near:
@@ -161,7 +246,7 @@ class Link:
 
     def send_photo(self, jpeg):
         """True if it was handed to the broker. A friend who is offline would never get it."""
-        if not self.friend_online:
+        if not self.sharing:
             return False
         topic = f"{ROOT}/{self.friend}/photo"
         sealed = self._seal(topic, jpeg)

@@ -9,7 +9,7 @@ from PIL import Image
 
 SCREEN = (240, 135)         # MiniPiTFT, landscape
 ARRIVE_SECONDS = 1.0        # seen this long without a break = sitting down
-LEAVE_SECONDS = 30.0        # not seen for this long = gone
+LEAVE_SECONDS = 3.0         # not seen for this long = gone
 PHOTO_SECONDS = 10.0        # how long a photo stays on the big screen
 PULSE_SECONDS = 3.0         # one full breath of the OLED
 
@@ -21,18 +21,21 @@ class Presence:
         self.near = False
         self._seen_since = None
         self._last_seen = None
+        self.sitting_since = None
 
     def update(self, seen, now):
         if seen:
             if self._seen_since is None:
                 self._seen_since = now
             self._last_seen = now
-            if now - self._seen_since >= ARRIVE_SECONDS:
+            if not self.near and now - self._seen_since >= ARRIVE_SECONDS:
+                self.sitting_since = now
                 self.near = True
         else:
             self._seen_since = None
             if self.near and now - self._last_seen >= LEAVE_SECONDS:
                 self.near = False
+                self.sitting_since = None
         return self.near
 
 

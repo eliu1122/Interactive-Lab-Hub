@@ -21,7 +21,8 @@ import signal
 import time
 
 import logic
-from link import Link, load_config, save_secret
+from music import Music
+from link import CONFIG, Link, load_config, save_secret
 
 
 def parse_args():
@@ -48,6 +49,12 @@ def main():
     if not cfg.get("secret"):
         raise SystemExit("Set the shared secret first:  python lit_windows.py --set-secret")
 
+    music_button = None
+    curtain_button = None
+    curtain_flag = CONFIG.with_name("curtain-closed")
+    closed = not args.fake and curtain_flag.exists()
+    open_flag = CONFIG.with_name("curtain-opened")
+    opened_ms = open_flag.stat().st_mtime_ns // 1_000_000 if open_flag.exists() else 0
     if args.fake:
         import fake
         fakes = fake.Fakes(cfg["house"])
@@ -57,7 +64,10 @@ def main():
     else:
         import hardware
         tft, oled, button = hardware.Tft(), hardware.Oled(), hardware.Button()
-        camera = hardware.Camera(args.camera, args.near_height, args.calibrate)
+        import board
+        curtain_button = hardware.ScreenButton(board.D24)
+        music_button = hardware.ScreenButton(board.D23)
+        camera = None if closed else hardware.Camera(args.camera, args.near_height, args.calibrate)
         window = hardware.window_picture()
 
     def stop(signum, frame):
@@ -65,7 +75,8 @@ def main():
 
     signal.signal(signal.SIGTERM, stop)
 
-    link = Link(cfg)
+    music = Music() if not args.fake else None
+    link = Link(cfg, closed, opened_ms)
     presence, screen = logic.Presence(), logic.BigScreen()
     showing = ("off", None)
     friend_was_here = False
@@ -74,19 +85,47 @@ def main():
         while True:
             now = time.monotonic()
 
+            if curtain_button and curtain_button.pressed(now):
+                closed = not closed
+                if closed:
+                    curtain_flag.touch(mode=0o600)
+                    link.set_curtain(True, opened_ms)
+                    if music:
+                        music.update(0, time.time())
+                    camera.close()
+                    camera = None
+                    presence, screen = logic.Presence(), logic.BigScreen()
+                    link.send_near(False)
+                else:
+                    open_flag.touch(mode=0o600)
+                    opened_ms = open_flag.stat().st_mtime_ns // 1_000_000
+                    link.set_curtain(False, opened_ms)
+                    curtain_flag.unlink(missing_ok=True)
+                    camera = hardware.Camera(args.camera, args.near_height, args.calibrate)
+                print("[curtain] " + ("closed" if closed else "open"), flush=True)
+
+            peer_closed = link.friend_closed
+            sharing = link.sharing
+            if music:
+                wall_time = time.time()
+                start = link.music_start
+                if music_button.pressed(now):
+                    link.set_music(0 if music.current(start, wall_time) else int(wall_time * 1000))
+                music.update(start, wall_time)
+
             was_near = presence.near
-            near = presence.update(camera.someone_close(), now)
+            near = presence.update(camera is not None and camera.someone_close(), now)
             if near != was_near:
                 print("[me] sitting" if near else "[me] gone", flush=True)
-            link.send_near(near)
+            link.send_near(near and sharing)
 
             friend_here = link.friend_here
             if friend_here != friend_was_here:
                 print(f"[{link.friend}] {'sitting' if friend_here else 'not there'}", flush=True)
                 friend_was_here = friend_here
-            oled.on = friend_here
+            oled.mode = "closed" if peer_closed else ("pulse" if friend_here and sharing else "off")
 
-            if button.pressed():
+            if button.pressed() and sharing:
                 picture = camera.photo()
                 sent = picture is not None and link.send_photo(logic.to_jpeg(picture))
                 if sent:
@@ -99,7 +138,9 @@ def main():
             button.update(now)
 
             data = link.take_photo()
-            if data:
+            if not sharing and screen.photo is not None:
+                screen = logic.BigScreen()
+            if data and sharing:
                 picture = logic.from_jpeg(data)
                 if picture is not None:
                     print(f"[photo] received {len(data)} bytes", flush=True)
@@ -107,21 +148,33 @@ def main():
 
             # Only redraw when what should be on the screen changes.
             mode = screen.update(near, now)
-            wanted = (mode, screen.photo if mode == "photo" else None)
-            if wanted[0] != showing[0] or wanted[1] is not showing[1]:
-                print(f"[big screen] {mode}", flush=True)
+            if closed:
+                mode = "closed"
+            seconds = int(now - presence.sitting_since) if near else 0
+            wanted = (mode, screen.photo if mode == "photo" else None, seconds if mode == "window" else 0)
+            if wanted != showing:
+                if mode != showing[0]:
+                    print(f"[big screen] {mode}", flush=True)
                 if mode == "off":
                     tft.off()
+                elif mode == "closed":
+                    tft.show(hardware.curtain_picture() if not args.fake else None)
                 else:
-                    tft.show(screen.photo if mode == "photo" else window)
+                    image = screen.photo if mode == "photo" else window
+                    if mode == "window" and not args.fake:
+                        image = hardware.timer_window(window, seconds)
+                    tft.show(image)
                 showing = wanted
 
             time.sleep(0.02)
     except KeyboardInterrupt:
         print("\nstopping")
     finally:
+        if music:
+            music.stop()
         link.close()
-        camera.close()
+        if camera is not None:
+            camera.close()
         oled.close()
         button.close()
         tft.off()

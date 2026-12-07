@@ -37,17 +37,17 @@ class FakeTft:
 
 class FakeOled:
     def __init__(self):
-        self._on = False
+        self._mode = "off"
 
     @property
-    def on(self):
-        return self._on
+    def mode(self):
+        return self._mode
 
-    @on.setter
-    def on(self, value):
-        if value != self._on:
-            self._on = value
-            print("[fake] OLED pulsing" if value else "[fake] OLED OFF", flush=True)
+    @mode.setter
+    def mode(self, value):
+        if value != self._mode:
+            self._mode = value
+            print(f"[fake] OLED {value}", flush=True)
 
     def close(self):
         pass

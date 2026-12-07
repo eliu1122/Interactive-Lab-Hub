@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 
 sudo apt update
 sudo apt install -y python3-venv python3-dev build-essential swig liblgpio-dev \
-    i2c-tools v4l-utils
+    i2c-tools v4l-utils ffmpeg fonts-dejavu-core
 
 # The OLED and button use I2C, the MiniPiTFT uses SPI.
 sudo raspi-config nonint do_i2c 0

@@ -4,8 +4,8 @@ Both Pis run the same code and talk through the course MQTT broker, using the co
 
 | Part | What it does |
 |---|---|
-| Adafruit MiniPiTFT (big screen) | On while **you** are sitting. Shows your friend's photo for 10 seconds. |
-| SparkFun OLED 128×32 (small screen) | Pulses while your **friend** is sitting. Cover it with yellow film or paper. |
+| Adafruit MiniPiTFT (big screen) | On while **you** are sitting. Shows your friend's photo for 10 seconds. Closing your curtain shows a privacy notice here. |
+| SparkFun OLED 128×32 (small screen) | Pulses while your **friend** is sitting. When your friend closes their curtain, two panels slide together and stay closed until they reopen it. |
 | Qwiic button | One press takes one photo and sends it. Steady light means sent; blinking means not sent. |
 | USB webcam | Notices when someone is close, and takes the photo. |
 
@@ -42,19 +42,21 @@ Deleting `~/.config/litwindows/mqtt.json` also deletes the secret, so set it aga
 python lit_windows.py --fake
 ```
 
-Type `s` to sit or leave: the other Pi should print `OLED pulsing`. Type `b` to press the button: it should print `[photo] received`. "Can't decrypt" means the secrets differ.
+Type `s` to sit or leave: the other Pi should print `OLED pulse`. Type `b` to press the button: it should print `[photo] received`. "Can't decrypt" means the secrets differ.
 
 ## 4. Choose the "close" distance (each Pi)
 
 The camera can't measure distance, so "close" means you fill enough of the picture's height.
 
 ```bash
-pkill -f screen_boot_script.py      # frees the big screen if the Lab 2 script is running
+sudo systemctl stop piscreen        # if the Lab 2 service is installed
 source .venv/bin/activate
 python lit_windows.py --calibrate
 ```
 
 Sit down, then stand back, and pick a number between the two. Pass it with `--near-height` (default 0.5).
+
+After a reboot, stop `piscreen` again before starting Lit Windows if that service starts automatically. Restart Lit Windows after reconnecting a display or the button so it can initialize the hardware. Run one instance per house.
 
 ## 5. Run (both Pis)
 
@@ -63,3 +65,17 @@ python lit_windows.py
 ```
 
 > **AI Disclaimer:** The code and these instructions were written with help from AI (Claude Code). The interaction design is ours.
+
+### Hong’s boot service and curtain
+
+On Hong’s Pi the existing user service now starts this app through the supplied
+boot.conf drop-in and start-house.sh. It waits for the shared secret if needed.
+Use the lower MiniPiTFT button to toggle the curtain. Closing it releases the
+webcam, clears waiting photos, and reports away. Reopening resumes detection.
+Run `sudo journalctl -t litwindows -f` to watch the service.
+
+### Sitting timer and shared music
+
+The large window counts up from confirmed arrival. After three seconds away the session resets. Incoming photos temporarily cover the timer while it continues counting.
+
+Press the top MiniPiTFT button (GPIO23) on either upgraded house to play or stop *After the Rain* on both. Both Pis use the same bundled 76 BPM instrumental lo-fi track and an encrypted MQTT playback timestamp. A house reconnecting during the track joins at the current position. Playback ends at the end of the track. Each Pi needs a working default playback output, such as a USB speaker or HDMI monitor with speakers. The button on GPIO24 still controls the curtain.

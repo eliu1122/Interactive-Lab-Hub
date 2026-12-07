@@ -20,10 +20,15 @@ class PresenceTest(unittest.TestCase):
         p = logic.Presence()
         p.update(True, 0.0)
         self.assertTrue(p.update(True, 1.0))
-        self.assertTrue(p.update(False, 20.0))      # leaned out of frame
-        self.assertTrue(p.update(True, 25.0))
-        self.assertTrue(p.update(False, 54.9))
-        self.assertFalse(p.update(False, 55.0))
+        self.assertEqual(p.sitting_since, 1.0)
+        self.assertTrue(p.update(False, 2.0))      # leaned out of frame
+        self.assertTrue(p.update(True, 2.5))
+        self.assertTrue(p.update(False, 5.4))
+        self.assertFalse(p.update(False, 5.5))
+        self.assertIsNone(p.sitting_since)
+        p.update(True, 12.0)
+        self.assertTrue(p.update(True, 13.0))
+        self.assertEqual(p.sitting_since, 13.0)
 
 
 class BigScreenTest(unittest.TestCase):
