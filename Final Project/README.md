@@ -2,11 +2,7 @@
 
 **Yun-Chung Liu (yl4445) and Hong Yuan Cao (hc2343)** · Interactive Device Design, Fall 2026
 
-Lit Windows is a pair of small 3D-printed houses for two friends who study in separate rooms. When you sit down at your desk, a window lights up on your friend's house. You can press a button to send a quick photo hello, play the same study track in both rooms, or close a curtain when you need privacy. Neither of you has to text or open a video call.
-
-[![Demo video: two Lit Windows houses on a table](assets/demo-thumbnail.jpg)](<Final Project Pictures and Demo/Demo Video.mp4>)
-
-*Click the image to watch the demo video (1:40).*
+We built Lit Windows for friends who study in separate rooms. Each friend keeps a small 3D-printed house on their desk. When you sit down, a window on your friend's house begins to glow. You can send a photo with one press, start the same song in both rooms, or close your curtain for privacy.
 
 ## Contents
 
@@ -14,17 +10,17 @@ Lit Windows is a pair of small 3D-printed houses for two friends who study in se
 2. [Functioning project](#2-functioning-project)
 3. [Design process](#3-design-process)
 4. [Archive of code and design files](#4-archive-of-code-and-design-files)
-5. [Video of testing](#5-video-of-testing)
+5. [Watch the testing demo (1:40)](#5-video-of-testing)
 
 ---
 
 ## 1. Project plan
 
-The plan we handed in before building is in [initial-plan.md](initial-plan.md). It includes the original storyboards. This section gives the plan as we finally carried it out.
+Our [initial plan and storyboards](initial-plan.md) show the apartment building we first imagined. The timeline below follows that idea through to the two houses we built.
 
 ### Big idea
 
-Friends studying late in separate dorms want to know that someone else is still working. Texting "still up?" interrupts them, and a six-hour video call is too much. A lit window is a cue everyone already understands: you can tell someone is home without them doing anything. Each friend keeps a small house on their desk. Its windows show whether the other friend is sitting at their desk.
+During finals, a late-night “still up?” text interrupts the friend you're hoping to study alongside. We wanted something closer to glancing across a courtyard and seeing a light on. With Lit Windows, you can see at a glance that a friend is at their desk and decide whether to wave hello.
 
 ### Timeline
 
@@ -35,7 +31,7 @@ Friends studying late in separate dorms want to know that someone else is still 
 | Nov 29 | Revised plan | Cut down to two houses. A webcam with person detection replaced the chair sensor, and one button replaced the knock pads. The first working program ran on both Pis. |
 | Nov 30 | MQTT link | Hong's MQTT bundle connected both houses through the course broker, and a listener service ran on each Pi. |
 | Early Dec | Features and enclosure | Added auto-start at boot, the curtain button, a sitting timer, shared music, and the curtain animation on the friend's OLED. The cardboard enclosure was replaced by a 3D-printed house. |
-| Dec 8 | Final demo | Demonstrated both houses side by side. Recorded the demo video. |
+| Dec 8 | Final demo | Recorded both houses working side by side. |
 
 ### Parts needed (per house)
 
@@ -72,7 +68,7 @@ Each house runs the same program, [lit_windows/lit_windows.py](lit_windows/lit_w
 | **Top screen button** | Plays or stops *After the Rain*, an original lo-fi instrumental, in both rooms at the same position. A house that reconnects mid-track joins at the current point. |
 | **Bottom screen button** | Closes or opens your curtain. While it is closed, the webcam is released, waiting photos are cleared, your friend sees you as away, and the big window shows a curtain notice. |
 
-**Privacy.** Anyone in the class can read the course broker, so presence, photos, curtain state, and music timing are encrypted with a secret that only our two Pis share. Each message is sealed together with its topic, so a message copied onto another topic is rejected. Photos are kept in memory only and never written to disk. Other people can still see whether a Pi is online.
+**Privacy.** The two Pis share a secret that encrypts presence, photos, curtain state, and music timing. Each encrypted message includes its topic so the receiving Pi can check it. Photos stay in memory. Others on the course broker can see when a Pi is online and which house sent a knock and when.
 
 Setup, calibration, and run commands are in the [run guide](lit_windows/README.md).
 
@@ -86,7 +82,9 @@ The [first concept](initial-plan.md#original-concept-november-9) was a paper apa
 
 ### Sensing presence: chair sensor → webcam
 
-We first planned a force-sensitive resistor under the seat cushion. We switched to a USB webcam running the YOLO person detector from Lab 5. It needs no wiring to the chair, and the same camera can take the photo hello. A camera cannot measure distance, so "sitting close" means a detected person fills at least half of the picture's height. `--calibrate` prints that fraction so each desk can pick its own threshold. Raw detections flicker, so [logic.py](lit_windows/logic.py) only counts you as sitting after 1 second of steady detection and as gone after 3 seconds without it. The plan said 30 seconds away. The final version uses 3 seconds, and the sitting timer resets at the same point.
+We first planned to put a force-sensitive resistor under the seat cushion. A USB webcam let us reuse the YOLO person detector from Lab 5, take a photo with the same hardware, and leave the chair free of wires.
+
+We estimate how close someone is by how much of the frame they fill. The default threshold is half the frame height. We used `--calibrate` to choose a threshold at each desk. To keep the window from flickering, the [presence logic](lit_windows/logic.py) waits for one full second of detection before lighting it. We shortened the planned 30-second absence delay to three seconds. At that point the window goes dark and the sitting timer resets.
 
 ### Knocking: capacitive pads → one button and a photo
 
@@ -130,7 +128,7 @@ Everything needed to rebuild the project is in this folder.
 | [lit_windows/boot.conf](lit_windows/boot.conf), [start-house.sh](lit_windows/start-house.sh) | Starts the house at boot |
 | [mqtt/](mqtt/) | Hong's MQTT setup: saves broker login and house ID (`setup.sh`), plus a listener service (`house.py`, `litwindows.service`) |
 
-**Topics.** All topics are under `IDD/litwindows/hc2343-yl4445/`. Each house publishes `<house>/online`, `<house>/near` and `<house>/curtain`, all retained. Photos go to `<friend>/photo`. The shared track uses one `music` topic. Everything except `online` is encrypted with Fernet, using a key derived from the shared secret.
+**Topics.** All topics are under `IDD/litwindows/hc2343-yl4445/`. Each house publishes `<house>/online`, `<house>/near` and `<house>/curtain`, all retained. Photos go to `<friend>/photo`, with a separate notification on `<friend>/knock`. Both houses use the `music` topic to synchronize playback. The `near`, `curtain`, `photo`, and `music` payloads use Fernet encryption.
 
 **To rebuild:** follow the [run guide](lit_windows/README.md). In short:
 
@@ -163,20 +161,22 @@ Use plates A and B on a single-color printer. Use the X1C file to print the whol
 
 ## 5. Video of testing
 
-[![Demo video](assets/demo-thumbnail.jpg)](<Final Project Pictures and Demo/Demo Video.mp4>)
+[![Open the 1:40 captioned testing demo with both Lit Windows houses](assets/demo-thumbnail.jpg)](Final%20Project%20Pictures%20and%20Demo/Demo%20Video.mp4?raw=true)
 
-[Demo Video.mp4](<Final Project Pictures and Demo/Demo Video.mp4>) (1:40) shows the two houses side by side, with a cardboard divider standing in for the wall between two rooms. Each of us sits at one house and tests the interactions in both directions:
+Select the image to open the MP4. If your browser downloads it, open the file in your video player. English captions are part of the picture.
 
-- Presence: sitting down at one house lights its big window and makes the small window pulse on the other house.
-- Photo hello: pressing the front button sends a photo to the other house, and the green button LED lights up (around 1:27).
-- Inside the house: lifting the blue house's roof (around 1:02) shows the Pi and wiring.
+We sat on opposite sides of a cardboard divider, each with one house, and tried the interactions in both directions.
 
-We also tested on our own desks during the build:
+- When one of us sits down, the big window on that desk lights up and the small window on the other desk starts to pulse.
+- Around **1:02**, we lift the blue roof to move the camera away from its user. The window goes dark, then lights up again when the camera faces the desk.
+- Around **1:27**, a press on the front button sends a photo to the other house. The green LED confirms the send.
+
+We also checked three things at our desks during the build.
 
 - `python -m unittest test_logic test_music_link` covers presence timing, photo display timing, JPEG handling, and the music link.
-- `--fake` mode checks the MQTT link and encryption between the two Pis before connecting hardware. "Can't decrypt" means the secrets differ.
-- `--calibrate` was used at each desk to choose the sitting threshold.
+- In `--fake` mode, we checked that the two Pis could exchange encrypted MQTT messages before connecting the hardware.
+- At each desk, we ran `--calibrate` to set the sitting threshold for that camera angle.
 
 ---
 
-> **AI disclosure:** Codex helped with the camera change and an earlier revision of the documentation. The interaction design, hardware, enclosure, and testing are ours.
+> **AI disclosure.** Codex helped with the camera change and edited the documentation. The interaction design, hardware, enclosure, and testing are ours.

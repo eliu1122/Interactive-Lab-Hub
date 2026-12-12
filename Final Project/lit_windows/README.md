@@ -68,8 +68,20 @@ python lit_windows.py
 
 ### Hong’s boot service and curtain
 
-On Hong’s Pi the existing user service now starts this app through the supplied
-boot.conf drop-in and start-house.sh. It waits for the shared secret if needed.
+On Hong’s Pi the user service starts the app at boot. To reproduce that setup,
+clone the course repo at `~/Interactive-Lab-Hub` and complete the manual test
+above. Stop the manually launched app with Ctrl+C. From the `lit_windows`
+directory, install the override for the service created by `mqtt/setup.sh`.
+
+```bash
+mkdir -p ~/.config/systemd/user/litwindows.service.d
+cp boot.conf ~/.config/systemd/user/litwindows.service.d/boot.conf
+systemctl --user daemon-reload
+systemctl --user restart litwindows.service
+systemctl --user status litwindows.service
+```
+
+The service runs `start-house.sh`, which waits for the shared secret if needed.
 Use the lower MiniPiTFT button to toggle the curtain. Closing it releases the
 webcam, clears waiting photos, and reports away. Reopening resumes detection.
 Run `sudo journalctl -t litwindows -f` to watch the service.
