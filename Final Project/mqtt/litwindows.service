@@ -1,0 +1,12 @@
+[Unit]
+Description=Lit Windows MQTT listener
+
+[Service]
+ExecStart=%h/litwindows/.venv/bin/python %h/litwindows/house.py listen
+SyslogIdentifier=litwindows
+Restart=always
+RestartSec=10
+UMask=0077
+
+[Install]
+WantedBy=default.target
